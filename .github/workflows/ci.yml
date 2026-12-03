@@ -33,4 +33,16 @@ jobs:
           APP_ENV: testing
           DB_CONNECTION: sqlite
           DB_DATABASE: database/database.sqlite
-        run: php artisan test --parallel=0 || ./vendor/bin/phpunit
+        run: php artisan test
+
+      - name: Composer audit
+        run: composer audit
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: npm audit
+        run: npm ci && npm audit --audit-level=high

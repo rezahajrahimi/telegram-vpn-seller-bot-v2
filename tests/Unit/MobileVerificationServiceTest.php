@@ -16,11 +16,13 @@ class MobileVerificationServiceTest extends TestCase
 
     public function test_verify_from_contact_sets_user_verified_when_contact_matches_sender(): void
     {
-        AdvanceSettingLookup::query()->create([
-            'name' => MobileVerificationService::SETTING_KEY,
-            'value' => 'true',
-            'description' => 'test',
-        ]);
+        AdvanceSettingLookup::query()->updateOrCreate(
+            ['name' => MobileVerificationService::SETTING_KEY],
+            [
+                'value' => 'true',
+                'description' => 'test',
+            ],
+        );
 
         $accountId = 123456789;
         BotUser::query()->create([
@@ -50,7 +52,7 @@ class MobileVerificationServiceTest extends TestCase
             ['id' => $accountId]
         );
 
-        $this->assertTrue($result['success']);
+        $this->assertTrue($result['success'], json_encode($result, JSON_UNESCAPED_UNICODE));
 
         $user = User::where('account_id', $accountId)->first();
         $botUser = BotUser::where('account_id', $accountId)->first();
@@ -61,11 +63,10 @@ class MobileVerificationServiceTest extends TestCase
 
     public function test_verify_from_contact_rejects_foreign_contact(): void
     {
-        AdvanceSettingLookup::query()->create([
-            'name' => MobileVerificationService::SETTING_KEY,
-            'value' => 'true',
-            'description' => 'test',
-        ]);
+        AdvanceSettingLookup::query()->updateOrCreate(
+            ['name' => MobileVerificationService::SETTING_KEY],
+            ['value' => 'true', 'description' => 'test'],
+        );
 
         $accountId = 123456789;
         User::query()->create([
@@ -93,16 +94,14 @@ class MobileVerificationServiceTest extends TestCase
 
     public function test_iran_only_rejects_non_iranian_phone(): void
     {
-        AdvanceSettingLookup::query()->create([
-            'name' => MobileVerificationService::SETTING_KEY,
-            'value' => 'true',
-            'description' => 'test',
-        ]);
-        AdvanceSettingLookup::query()->create([
-            'name' => MobileVerificationService::IRAN_ONLY_SETTING_KEY,
-            'value' => 'true',
-            'description' => 'test',
-        ]);
+        AdvanceSettingLookup::query()->updateOrCreate(
+            ['name' => MobileVerificationService::SETTING_KEY],
+            ['value' => 'true', 'description' => 'test'],
+        );
+        AdvanceSettingLookup::query()->updateOrCreate(
+            ['name' => MobileVerificationService::IRAN_ONLY_SETTING_KEY],
+            ['value' => 'true', 'description' => 'test'],
+        );
 
         $accountId = 123456789;
         User::query()->create([

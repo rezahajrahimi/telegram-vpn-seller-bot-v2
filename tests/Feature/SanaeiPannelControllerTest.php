@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use Tests\TestCase;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use App\Models\Pannel;
 use App\Http\Controllers\SanaeiPannelController;
@@ -30,33 +31,63 @@ class FakeTelegramService extends \App\Services\TelegramService
 
 class SanaeiPannelControllerTest extends TestCase
 {
-    public function test_add_user_and_delete_flow()
-    {
-        // Fake login response
-        Http::fake([
-            '*/login' => Http::response(["success" => true, "msg" => "logged in", "obj" => null], 200, ['Set-Cookie' => '3x-ui=abcd']),
-            '*/inbounds/get/*' => Http::response([
-                "success" => true,
-                "msg" => "",
-                "obj" => [
-                    'id' => 1,
-                    'settings' => json_encode(['clients' => []]),
-                    'streamSettings' => json_encode(['network' => 'tcp']),
-                    'protocol' => 'vless',
-                    'port' => 12345
-                ]
-            ], 200),
-            '*/inbounds/addClient' => Http::response(["success" => true, "msg" => "added"], 200),
-            '*/inbounds/*/delClient/*' => Http::response(["success" => true], 200),
-        ]);
+    use RefreshDatabase;
 
-        // Create a dummy panel
-        $panel = Pannel::create([
+    /**
+     * @param  array<string, mixed>  $extra
+     */
+    private function fakeSanaeiHttp(array $extra = []): void
+    {
+        $emptyInbound = [
+            'id' => 1,
+            'settings' => json_encode(['clients' => []]),
+            'streamSettings' => json_encode(['network' => 'tcp']),
+            'protocol' => 'vless',
+            'port' => 12345,
+        ];
+
+        Http::fake(array_merge([
+            'http://127.0.0.1:2053' => Http::response('ok', 200),
+            'http://127.0.0.1:2053/' => Http::response('<meta name="csrf-token" content="csrf-test">', 200),
+            '*/csrf-token' => Http::response(['success' => true, 'obj' => 'csrf-test'], 200),
+            '*/panel/csrf-token' => Http::response(['success' => true, 'obj' => 'csrf-test'], 200),
+            '*/login' => Http::response(['success' => true, 'msg' => 'logged in', 'obj' => null], 200, ['Set-Cookie' => '3x-ui=abcd']),
+            '*/inbounds/list' => Http::response(['success' => true, 'msg' => '', 'obj' => [$emptyInbound]], 200),
+            '*/xui/API/inbounds/list' => Http::response(['success' => true, 'msg' => '', 'obj' => [$emptyInbound]], 200),
+            '*/panel/api/inbounds/list' => Http::response(['success' => true, 'msg' => '', 'obj' => [$emptyInbound]], 200),
+            '*/inbounds/get/*' => Http::response(['success' => true, 'msg' => '', 'obj' => $emptyInbound], 200),
+            '*/inbounds/addClient' => Http::response(['success' => true, 'msg' => 'added'], 200),
+            '*/inbounds/*/delClient/*' => Http::response(['success' => true], 200),
+            '*/inbounds/updateClient/*' => Http::response(['success' => true], 200),
+            '*/inbounds/*/resetClientTraffic/*' => Http::response(['success' => true], 200),
+            '*/inbounds/resetAllTraffics' => Http::response(['success' => true], 200),
+            '*/inbounds/delDepletedClients/*' => Http::response(['success' => true], 200),
+            '*/inbounds/getClientTraffics/*' => Http::response(['success' => true, 'obj' => ['traffic' => 123]], 200),
+            '*/inbounds/getClientTrafficsById/*' => Http::response(['success' => true, 'obj' => ['traffic' => 456]], 200),
+            '*/inbounds/onlines' => Http::response(['success' => true, 'obj' => ['online' => ['client-1']]], 200),
+            '*/inbounds/lastOnline' => Http::response(['success' => true, 'obj' => ['lastOnline' => ['client-1' => 1234567890]]], 200),
+            '*/inbounds/clientIps/*' => Http::response(['success' => true, 'obj' => ['ips' => ['1.2.3.4']]], 200),
+            '*/inbounds/clearClientIps/*' => Http::response(['success' => true], 200),
+            '*/inbounds/*/delClientByEmail/*' => Http::response(['success' => true], 200),
+        ], $extra));
+    }
+
+    private function createSanaeiPanel(array $overrides = []): Pannel
+    {
+        return Pannel::create(array_merge([
+            'type' => 'sanaei',
+            'api_version' => 'v2',
             'admin_url' => 'http://127.0.0.1:2053',
+            'url_port' => 'http://127.0.0.1:2053',
             'username' => 'admin',
             'password' => 'admin',
-            'inbound_id' => 1
-        ]);
+        ], $overrides));
+    }
+
+    public function test_add_user_and_delete_flow()
+    {
+        $this->fakeSanaeiHttp();
+        $panel = $this->createSanaeiPanel();
 
         $controller = new SanaeiPannelController();
         $req = new Request([
@@ -82,7 +113,7 @@ class SanaeiPannelControllerTest extends TestCase
 
     public function test_all_panel_operations()
     {
-        Http::fake([
+        $this->fakeSanaeiHttp([
             '*/login' => Http::response(["success" => true, "msg" => "logged in", "obj" => null], 200, ['Set-Cookie' => '3x-ui=abcd']),
             '*/inbounds/list' => Http::response([
                 "success" => true,
@@ -139,12 +170,7 @@ class SanaeiPannelControllerTest extends TestCase
             '*/inbounds/*/delClientByEmail/*' => Http::response(["success" => true], 200),
         ]);
 
-        $panel = Pannel::create([
-            'admin_url' => 'http://127.0.0.1:2053',
-            'username' => 'admin',
-            'password' => 'admin',
-            'inbound_id' => 1
-        ]);
+        $panel = $this->createSanaeiPanel();
 
         $ctrl = new SanaeiPannelController();
 
@@ -187,7 +213,7 @@ class SanaeiPannelControllerTest extends TestCase
 
     public function test_reset_and_delete_operations()
     {
-        Http::fake([
+        $this->fakeSanaeiHttp([
             '*/login' => Http::response(["success" => true, "msg" => "logged in", "obj" => null], 200, ['Set-Cookie' => '3x-ui=abcd']),
             '*/clients/*' => Http::response(["success" => false], 404),
             '*/inbounds/list' => Http::response([
@@ -238,12 +264,7 @@ class SanaeiPannelControllerTest extends TestCase
             '*/inbounds/*/delClient/*' => Http::response(["success" => true], 200),
         ]);
 
-        $panel = Pannel::create([
-            'admin_url' => 'http://127.0.0.1:2053',
-            'username' => 'admin',
-            'password' => 'admin',
-            'inbound_id' => 1
-        ]);
+        $panel = $this->createSanaeiPanel();
 
         $ctrl = new SanaeiPannelController();
 
@@ -262,7 +283,7 @@ class SanaeiPannelControllerTest extends TestCase
 
     public function test_subscription_history_sanaei_flow()
     {
-        Http::fake([
+        $this->fakeSanaeiHttp([
             '*/login' => Http::response(["success" => true, "msg" => "logged in", "obj" => null], 200, ['Set-Cookie' => '3x-ui=abcd']),
             '*/inbounds/list' => Http::response([
                 "success" => true,
@@ -331,7 +352,7 @@ class SanaeiPannelControllerTest extends TestCase
 
     public function test_recharge_client_updates_expiry_and_quota()
     {
-        Http::fake([
+        $this->fakeSanaeiHttp([
             '*/login' => Http::response(["success" => true, "msg" => "logged in", "obj" => null], 200, ['Set-Cookie' => '3x-ui=abcd']),
             '*/inbounds/list' => Http::response([
                 "success" => true,
@@ -374,16 +395,28 @@ class SanaeiPannelControllerTest extends TestCase
                 ]
             ], 200),
             '*/inbounds/updateClient/*' => Http::response(["success" => true], 200),
+            '*/inbounds/get/*' => Http::response([
+                "success" => true,
+                "msg" => "",
+                "obj" => [
+                    'id' => 1,
+                    'settings' => json_encode([
+                        'clients' => [
+                            [
+                                'id' => 'uuid-123',
+                                'email' => 'bot-test-1',
+                                'created_at' => 1766600000000,
+                                'expiryTime' => 1766700000000,
+                                'enable' => true,
+                                'totalGB' => 1073741824
+                            ]
+                        ]
+                    ])
+                ]
+            ], 200),
         ]);
 
-        $panel = Pannel::create([
-            'admin_url' => 'http://127.0.0.1:2053',
-            'username' => 'admin',
-            'password' => 'admin',
-            'inbound_id' => 1,
-            'type' => 'sanaei'
-        ]);
-
+        $panel = $this->createSanaeiPanel(['type' => 'sanaei']);
         $ctrl = new SanaeiPannelController();
 
         $ok = $ctrl->rechargeClient($panel->id, 'uuid-123', 10, 1); // add 10 days and 1 GB
@@ -392,7 +425,7 @@ class SanaeiPannelControllerTest extends TestCase
 
     public function test_updateClient_raw_cookie_retry_when_server_returns_success_false()
     {
-        Http::fake([
+        $this->fakeSanaeiHttp([
             '*/login' => Http::response(["success" => true, "msg" => "logged in", "obj" => null], 200, ['Set-Cookie' => '3x-ui=abcd']),
             // For updateClient, if Cookie header is present, return success true; else return success false
             '*/inbounds/updateClient/*' => function ($request) {
@@ -424,16 +457,28 @@ class SanaeiPannelControllerTest extends TestCase
                     ]
                 ]
             ], 200),
+            '*/inbounds/get/*' => Http::response([
+                "success" => true,
+                "msg" => "",
+                "obj" => [
+                    'id' => 1,
+                    'settings' => json_encode([
+                        'clients' => [
+                            [
+                                'id' => 'uuid-123',
+                                'email' => 'bot-test-1',
+                                'created_at' => 1766600000000,
+                                'expiryTime' => 1766700000000,
+                                'enable' => true,
+                                'totalGB' => 1073741824
+                            ]
+                        ]
+                    ])
+                ]
+            ], 200),
         ]);
 
-        $panel = Pannel::create([
-            'admin_url' => 'http://127.0.0.1:2053',
-            'username' => 'admin',
-            'password' => 'admin',
-            'inbound_id' => 1,
-            'type' => 'sanaei'
-        ]);
-
+        $panel = $this->createSanaeiPanel(['type' => 'sanaei']);
         $ctrl = new SanaeiPannelController();
 
         $ok = $ctrl->rechargeClient($panel->id, 'uuid-123', 1, 1);
@@ -442,7 +487,7 @@ class SanaeiPannelControllerTest extends TestCase
 
     public function test_updateClient_settings_fallback_succeeds()
     {
-        Http::fake([
+        $this->fakeSanaeiHttp([
             '*/login' => Http::response(["success" => true, "msg" => "logged in", "obj" => null], 200, ['Set-Cookie' => '3x-ui=abcd']),
             // First update attempt: returns success false
             '*/inbounds/updateClient/*' => function ($request) {
@@ -475,16 +520,28 @@ class SanaeiPannelControllerTest extends TestCase
                     ]
                 ]
             ], 200),
+            '*/inbounds/get/*' => Http::response([
+                "success" => true,
+                "msg" => "",
+                "obj" => [
+                    'id' => 1,
+                    'settings' => json_encode([
+                        'clients' => [
+                            [
+                                'id' => 'uuid-123',
+                                'email' => 'bot-test-1',
+                                'created_at' => 1766600000000,
+                                'expiryTime' => 1766700000000,
+                                'enable' => true,
+                                'totalGB' => 1073741824
+                            ]
+                        ]
+                    ])
+                ]
+            ], 200),
         ]);
 
-        $panel = Pannel::create([
-            'admin_url' => 'http://127.0.0.1:2053',
-            'username' => 'admin',
-            'password' => 'admin',
-            'inbound_id' => 1,
-            'type' => 'sanaei'
-        ]);
-
+        $panel = $this->createSanaeiPanel(['type' => 'sanaei']);
         $ctrl = new SanaeiPannelController();
 
         $ok = $ctrl->rechargeClient($panel->id, 'uuid-123', 1, 1);

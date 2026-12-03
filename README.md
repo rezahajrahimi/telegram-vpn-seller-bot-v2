@@ -58,9 +58,10 @@
 | ابزار | نسخه |
 |--------|------|
 | PHP | 8.4+ |
+| Laravel | 12.x |
 | Composer | 2.x |
 | MySQL / MariaDB | 8.x+ |
-| Node.js | 18+ (برای Vite) |
+| Node.js | 18+ (برای Vite 6) |
 | Git | — |
 
 **برای توسعهٔ وب‌اپ:** [Flutter SDK](https://docs.flutter.dev/get-started/install) (مخزن [`power_ps_front_3`](https://github.com/rezahajrahimi/power_ps_front_3))
