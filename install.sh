@@ -1,4 +1,14 @@
 #!/bin/bash
+set -euo pipefail
+
+# Legacy installer kept in-repo for compatibility.
+# Preferred: https://github.com/rezahajrahimi/powerps-core-scripts
+
+CORE_REPO="https://github.com/rezahajrahimi/telegram-vpn-seller-bot-v2.git"
+WEBAPP_REPO="https://github.com/rezahajrahimi/powerps-webapp.git"
+APP_DIR="/var/www/html/laravel-app"
+WEBAPP_DIR="/var/www/html/powerps-webapp"
+PHP_VERSION="8.4"
 
 # Color codes
 GREEN='\033[0;32m'
@@ -10,6 +20,8 @@ NC='\033[0m' # No Color
 echo -e "${CYAN}==============================${NC}"
 echo -e "${YELLOW}  Setting up or Updating your core and WebApp PowerPs${NC}"
 echo -e "${CYAN}==============================${NC}"
+echo -e "${YELLOW}Core repo: ${CORE_REPO}${NC}"
+echo -e "${YELLOW}WebApp repo: ${WEBAPP_REPO}${NC}"
 
 # File to store subdomains
 SUBDOMAIN_FILE="subdomains.conf"
@@ -71,7 +83,15 @@ fi
 # Update package lists and install necessary packages
 echo -e "${GREEN}Updating package lists and installing necessary packages...${NC}"
 sudo apt-get update
-sudo apt-get install -y apache2 mysql-server php8.3 php8.3-mysql libapache2-mod-php8.3 php8.3-cli php8.3-zip php8.3-xml php8.3-mbstring php8.3-curl php8.3-gd php-imagick libmagickwand-dev composer unzip git expect
+sudo apt-get install -y software-properties-common
+sudo add-apt-repository -y ppa:ondrej/php >/dev/null 2>&1 || true
+sudo apt-get update
+sudo apt-get install -y apache2 mysql-server \
+  "php${PHP_VERSION}" "php${PHP_VERSION}-mysql" "libapache2-mod-php${PHP_VERSION}" \
+  "php${PHP_VERSION}-cli" "php${PHP_VERSION}-zip" "php${PHP_VERSION}-xml" \
+  "php${PHP_VERSION}-mbstring" "php${PHP_VERSION}-curl" "php${PHP_VERSION}-gd" \
+  "php${PHP_VERSION}-bcmath" "php${PHP_VERSION}-intl" "php${PHP_VERSION}-redis" \
+  php-imagick libmagickwand-dev unzip git expect rsync curl
 
 # Secure MySQL Installation using expect
 echo -e "${GREEN}Securing MySQL Installation...${NC}"
@@ -109,99 +129,117 @@ sudo mysql -e "CREATE USER '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS}';"
 sudo mysql -e "GRANT ALL PRIVILEGES ON ${DB_NAME}.* TO '${DB_USER}'@'localhost';"
 sudo mysql -e "FLUSH PRIVILEGES;"
 
+remove_phpbolt() {
+    echo -e "${GREEN}Removing legacy phpBolt config (if any)...${NC}"
+    sudo sed -i '/bolt\.so/d' "/etc/php/${PHP_VERSION}/apache2/php.ini" 2>/dev/null || true
+    sudo sed -i '/bolt\.so/d' "/etc/php/${PHP_VERSION}/cli/php.ini" 2>/dev/null || true
+    sudo sed -i '/bolt\.so/d' /etc/php/8.3/apache2/php.ini 2>/dev/null || true
+    sudo sed -i '/bolt\.so/d' /etc/php/8.3/cli/php.ini 2>/dev/null || true
+    sudo phpdismod -v "${PHP_VERSION}" bolt 2>/dev/null || true
+    rm -f "${APP_DIR}/bolt.so" "${APP_DIR}/public/bolt.so" 2>/dev/null || true
+}
+
 # Check if the Laravel project directory exists
-if [ -d "/var/www/html/laravel-app" ]; then
-    # If it exists, update the repository
+if [ -d "${APP_DIR}/.git" ]; then
     echo -e "${GREEN}Updating the Laravel project repository...${NC}"
-    cd /var/www/html/laravel-app
-    git pull origin main
+    cd "${APP_DIR}"
+    current_url="$(git remote get-url origin 2>/dev/null || true)"
+    if [[ "${current_url}" == *"powerps-core"* ]]; then
+        echo -e "${YELLOW}Switching origin from powerps-core to telegram-vpn-seller-bot-v2...${NC}"
+        git remote set-url origin "${CORE_REPO}"
+    fi
+    git fetch origin main
+    git reset --hard origin/main
 else
-    # Clone the Laravel project repository
     echo -e "${GREEN}Cloning Laravel project repository...${NC}"
-    git clone https://github.com/rezahajrahimi/powerps-core /var/www/html/laravel-app
-    cd /var/www/html/laravel-app
-    echo -e "${GREEN}Add Extensions...${NC}"
-sudo sed -i '1i extension=/var/www/html/laravel-app/bolt.so' /etc/php/8.3/apache2/php.ini
-sudo sed -i '1i extension=/var/www/html/laravel-app/bolt.so' /etc/php/8.3/cli/php.ini
-
-
+    sudo rm -rf "${APP_DIR}"
+    git clone "${CORE_REPO}" "${APP_DIR}"
+    cd "${APP_DIR}"
 fi
 
+remove_phpbolt
 
 # Restart Apache to apply changes
 echo -e "${GREEN}Restarting Apache to apply changes...${NC}"
 sudo systemctl restart apache2
 
+# Ensure Composer is available
+if ! command -v composer >/dev/null 2>&1; then
+    echo -e "${GREEN}Installing Composer...${NC}"
+    curl -fsSL https://getcomposer.org/installer | php
+    sudo mv composer.phar /usr/local/bin/composer
+fi
+
 # Install Composer dependencies
 echo -e "${GREEN}Installing Composer dependencies...${NC}"
-composer install
+composer install --no-interaction --prefer-dist --optimize-autoloader
 
 # Set permissions for Laravel storage and bootstrap/cache directories
 echo -e "${GREEN}Setting permissions...${NC}"
-sudo chown -R www-data:www-data /var/www/html/laravel-app/storage
-sudo chown -R www-data:www-data /var/www/html/laravel-app/bootstrap/cache
-sudo chmod -R 775 /var/www/html/laravel-app/storage
-sudo chmod -R 775 /var/www/html/laravel-app/bootstrap/cache
+sudo chown -R www-data:www-data "${APP_DIR}/storage"
+sudo chown -R www-data:www-data "${APP_DIR}/bootstrap/cache"
+sudo chmod -R 775 "${APP_DIR}/storage"
+sudo chmod -R 775 "${APP_DIR}/bootstrap/cache"
 
 
 # Set up environment variables if not already set
 echo -e "${GREEN}Setting up environment variables...${NC}"
-if [ ! -f "/var/www/html/laravel-app/.env" ]; then
-    cp /var/www/html/laravel-app/.env.example /var/www/html/laravel-app/.env
-    sed -i '/APP_NAME/d' /var/www/html/laravel-app/.env
-    echo "APP_NAME=Laravel" >> /var/www/html/laravel-app/.env
+if [ ! -f "${APP_DIR}/.env" ]; then
+    cp "${APP_DIR}/.env.example" "${APP_DIR}/.env"
+    sed -i '/APP_NAME/d' "${APP_DIR}/.env"
+    echo "APP_NAME=Laravel" >> "${APP_DIR}/.env"
 
-    // check if APP_ENV is already set remove it and add it again
-    sed -i '/APP_ENV/d' /var/www/html/laravel-app/.env
-    echo "APP_ENV=production" >> /var/www/html/laravel-app/.env
-    sed -i '/APP_KEY/d' /var/www/html/laravel-app/.env
-    echo "APP_KEY=" >> /var/www/html/laravel-app/.env
+    # Refresh APP_ENV / APP_KEY / APP_DEBUG for production
+    sed -i '/APP_ENV/d' "${APP_DIR}/.env"
+    echo "APP_ENV=production" >> "${APP_DIR}/.env"
+    sed -i '/APP_KEY/d' "${APP_DIR}/.env"
+    echo "APP_KEY=" >> "${APP_DIR}/.env"
 
-    sed -i '/APP_DEBUG/d' /var/www/html/laravel-app/.env
-    echo "APP_DEBUG=true" >> /var/www/html/laravel-app/.env
+    sed -i '/APP_DEBUG/d' "${APP_DIR}/.env"
+    echo "APP_DEBUG=false" >> "${APP_DIR}/.env"
 
-    sed -i '/APP_URL/d' /var/www/html/laravel-app/.env
-    echo "APP_URL=https://${LARAVEL_SUBDOMAIN}" >> /var/www/html/laravel-app/.env
-    echo "FRONT_URL=https://${HTML5_SUBDOMAIN}" >> /var/www/html/laravel-app/.env
+    sed -i '/APP_URL/d' "${APP_DIR}/.env"
+    echo "APP_URL=https://${LARAVEL_SUBDOMAIN}" >> "${APP_DIR}/.env"
+    echo "FRONT_URL=https://${HTML5_SUBDOMAIN}" >> "${APP_DIR}/.env"
 
-    sed -i '/DB_CONNECTION/d' /var/www/html/laravel-app/.env
-    echo "DB_CONNECTION=mysql" >> /var/www/html/laravel-app/.env
-    sed -i '/DB_HOST/d' /var/www/html/laravel-app/.env
-    echo "DB_HOST=127.0.0.1" >> /var/www/html/laravel-app/.env
-    sed -i '/DB_PORT/d' /var/www/html/laravel-app/.env
-    echo "DB_PORT=3306" >> /var/www/html/laravel-app/.env
-    sed -i '/DB_DATABASE/d' /var/www/html/laravel-app/.env
-    sed -i '/DB_USERNAME/d' /var/www/html/laravel-app/.env
-    sed -i '/DB_PASSWORD/d' /var/www/html/laravel-app/.env
-    echo "DB_DATABASE=${DB_NAME}" >> /var/www/html/laravel-app/.env
-    echo "DB_USERNAME=${DB_USER}" >> /var/www/html/laravel-app/.env
-    echo "DB_PASSWORD=${DB_PASS}" >> /var/www/html/laravel-app/.env
+    sed -i '/DB_CONNECTION/d' "${APP_DIR}/.env"
+    echo "DB_CONNECTION=mysql" >> "${APP_DIR}/.env"
+    sed -i '/DB_HOST/d' "${APP_DIR}/.env"
+    echo "DB_HOST=127.0.0.1" >> "${APP_DIR}/.env"
+    sed -i '/DB_PORT/d' "${APP_DIR}/.env"
+    echo "DB_PORT=3306" >> "${APP_DIR}/.env"
+    sed -i '/DB_DATABASE/d' "${APP_DIR}/.env"
+    sed -i '/DB_USERNAME/d' "${APP_DIR}/.env"
+    sed -i '/DB_PASSWORD/d' "${APP_DIR}/.env"
+    echo "DB_DATABASE=${DB_NAME}" >> "${APP_DIR}/.env"
+    echo "DB_USERNAME=${DB_USER}" >> "${APP_DIR}/.env"
+    echo "DB_PASSWORD=${DB_PASS}" >> "${APP_DIR}/.env"
     # read & set telegram token
     read -p "Enter your Bot token (e.g., botxxxxxxxxxxxxxxx): " TELEGRAM_BOT_TOKEN
-    sed -i '/TELEGRAM_BOT_TOKEN/d' /var/www/html/laravel-app/.env
-    echo "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}" >> /var/www/html/laravel-app/.env
+    sed -i '/TELEGRAM_BOT_TOKEN/d' "${APP_DIR}/.env"
+    echo "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}" >> "${APP_DIR}/.env"
 
     read -p "Enter your Bot admin ID (e.g., 123456789): " TELEGRAM_ADMIN_ID
-    sed -i '/TELEGRAM_ADMIN_ID/d' /var/www/html/laravel-app/.env
-    echo "TELEGRAM_ADMIN_ID=${TELEGRAM_ADMIN_ID}" >> /var/www/html/laravel-app/.env
+    sed -i '/TELEGRAM_ADMIN_ID/d' "${APP_DIR}/.env"
+    echo "TELEGRAM_ADMIN_ID=${TELEGRAM_ADMIN_ID}" >> "${APP_DIR}/.env"
 
-    sed -i '/TELEGRAM_API_ENDPOINT/d' /var/www/html/laravel-app/.env
-    echo "TELEGRAM_API_ENDPOINT=https://api.telegram.org" >> /var/www/html/laravel-app/.env
+    sed -i '/TELEGRAM_API_ENDPOINT/d' "${APP_DIR}/.env"
+    echo "TELEGRAM_API_ENDPOINT=https://api.telegram.org" >> "${APP_DIR}/.env"
 
     # read & set ZARINPAL MERCHANT ID and NOWPAYMENTS API KEY tokens
     read -p "Enter your Zarinpal Merchant ID (e.g., xxxxxxxx-sssssss-xxxxxxxx): " ZARINPAL_MERCHANT_ID
-    sed -i '/ZARINPAL_MERCHANT_ID/d' /var/www/html/laravel-app/.env
-    echo "ZARINPAL_MERCHANT_ID=${ZARINPAL_MERCHANT_ID}" >> /var/www/html/laravel-app/.env
+    sed -i '/ZARINPAL_MERCHANT_ID/d' "${APP_DIR}/.env"
+    echo "ZARINPAL_MERCHANT_ID=${ZARINPAL_MERCHANT_ID}" >> "${APP_DIR}/.env"
 
     read -p "Enter your NOWPAYMENTS API KEY (e.g., xxxxxxxx-sssssss-xxxxxxxx): " NOWPAYMENTS_API_KEY
-    sed -i '/NOWPAYMENTS_API_KEY/d' /var/www/html/laravel-app/.env
-    echo "NOWPAYMENTS_API_KEY=${NOWPAYMENTS_API_KEY}" >> /var/www/html/laravel-app/.env
+    sed -i '/NOWPAYMENTS_API_KEY/d' "${APP_DIR}/.env"
+    echo "NOWPAYMENTS_API_KEY=${NOWPAYMENTS_API_KEY}" >> "${APP_DIR}/.env"
 
 fi
 
 # Generate app key
 echo -e "${GREEN}Generating app key...${NC}"
-php artisan key:generate
+php artisan key:generate --force
 
 # Run migrations
 echo -e "${GREEN}Running migrations...${NC}"
@@ -226,8 +264,8 @@ echo -e "${GREEN}Setting up Apache virtual host for Laravel...${NC}"
 sudo bash -c "cat <<EOT > /etc/apache2/sites-available/powerps-core.conf
 <VirtualHost *:80>
     ServerName ${LARAVEL_SUBDOMAIN}
-    DocumentRoot /var/www/html/laravel-app/public
-    <Directory /var/www/html/laravel-app>
+    DocumentRoot ${APP_DIR}/public
+    <Directory ${APP_DIR}>
         AllowOverride All
     </Directory>
     ErrorLog \${APACHE_LOG_DIR}/laravel-error.log
@@ -236,32 +274,40 @@ sudo bash -c "cat <<EOT > /etc/apache2/sites-available/powerps-core.conf
 EOT"
 
 # Check if the HTML5 project directory exists
-if [ -d "/var/www/html/powerps-webapp" ]; then
-    # If it exists, update the repository
+WEBAPP_ENV_BACKUP=""
+if [ -f "${WEBAPP_DIR}/assets/.env" ]; then
+    WEBAPP_ENV_BACKUP="$(mktemp)"
+    cp "${WEBAPP_DIR}/assets/.env" "${WEBAPP_ENV_BACKUP}"
+fi
+
+if [ -d "${WEBAPP_DIR}/.git" ]; then
     echo -e "${GREEN}Updating the HTML5 project repository...${NC}"
-    cd /var/www/html/powerps-webapp
-    git pull origin main
+    cd "${WEBAPP_DIR}"
+    git fetch origin main
+    git reset --hard origin/main
 else
-    # Clone the HTML5 project repository
     echo -e "${GREEN}Cloning HTML5 project repository...${NC}"
-    git clone https://github.com/rezahajrahimi/powerps-webapp /var/www/html/powerps-webapp
-    cd /var/www/html/powerps-webapp
+    sudo rm -rf "${WEBAPP_DIR}"
+    git clone "${WEBAPP_REPO}" "${WEBAPP_DIR}"
+    cd "${WEBAPP_DIR}"
 fi
 
-if [ -f "/var/www/html/powerps-webapp/assets/.env" ]; then
-    rm /var/www/html/powerps-webapp/assets/.env
+mkdir -p "${WEBAPP_DIR}/assets"
+if [ -n "${WEBAPP_ENV_BACKUP}" ] && [ -f "${WEBAPP_ENV_BACKUP}" ]; then
+    cp "${WEBAPP_ENV_BACKUP}" "${WEBAPP_DIR}/assets/.env"
+    rm -f "${WEBAPP_ENV_BACKUP}"
+else
+    echo "BASE_URL=https://${LARAVEL_SUBDOMAIN}" > "${WEBAPP_DIR}/assets/.env"
 fi
-
-# Set Laravel url in HTML5 project .env file
-echo "BASE_URL=https://${LARAVEL_SUBDOMAIN}" >> /var/www/html/powerps-webapp/assets/.env
+sed -i "s|^BASE_URL=.*|BASE_URL=https://${LARAVEL_SUBDOMAIN}|" "${WEBAPP_DIR}/assets/.env"
 
 # Set up Apache virtual host for HTML5 project
 echo -e "${GREEN}Setting up Apache virtual host for HTML5 project...${NC}"
 sudo bash -c "cat <<EOT > /etc/apache2/sites-available/powerps-webapp.conf
 <VirtualHost *:80>
     ServerName ${HTML5_SUBDOMAIN}
-    DocumentRoot /var/www/html/powerps-webapp
-    <Directory /var/www/html/powerps-webapp>
+    DocumentRoot ${WEBAPP_DIR}
+    <Directory ${WEBAPP_DIR}>
         AllowOverride All
         Options Indexes FollowSymLinks
         Require all granted
@@ -281,23 +327,23 @@ sudo systemctl restart apache2
 echo "127.0.0.1 ${LARAVEL_SUBDOMAIN}" | sudo tee -a /etc/hosts
 echo "127.0.0.1 ${HTML5_SUBDOMAIN}" | sudo tee -a /etc/hosts
 
-# Add schedule to cron job
+# Add schedule to cron job (idempotent)
 echo -e "${GREEN}Adding schedule to cron job...${NC}"
-(crontab -l ; echo "* * * * * cd /var/www/html/laravel-app && php artisan schedule:run >> /dev/null 2>&1") | crontab -
+CRON_SCHEDULE="* * * * * cd ${APP_DIR} && php artisan schedule:run >> /dev/null 2>&1"
+(crontab -l 2>/dev/null | grep -v 'php artisan schedule:run' ; echo "${CRON_SCHEDULE}") | crontab -
 
 # Ensure services start on reboot
 echo -e "${GREEN}Ensuring services start on reboot...${NC}"
-(crontab -l ; echo "@reboot systemctl restart apache2") | crontab -
-(crontab -l ; echo "@reboot systemctl restart mysql") | crontab -
-(crontab -l ; echo "@reboot /usr/bin/php /var/www/html/laravel-app/artisan serve &") | crontab -
-
-# Start Laravel server
-echo -e "${GREEN}Starting powerps core...${NC}"
-cd /var/www/html/laravel-app
-php artisan serve &
+(crontab -l 2>/dev/null | grep -v '@reboot systemctl restart apache2' ; echo "@reboot systemctl restart apache2") | crontab -
+(crontab -l 2>/dev/null | grep -v '@reboot systemctl restart mysql' ; echo "@reboot systemctl restart mysql") | crontab -
+# Prefer Apache vhost over artisan serve in production
+(crontab -l 2>/dev/null | grep -v 'artisan serve' || true) | crontab -
 
 # Completion message
 echo -e "${CYAN}==============================${NC}"
 echo -e "${YELLOW}  Setup Complete!${NC}"
 echo -e "${CYAN}==============================${NC}"
 echo -e "${GREEN}PowerPs installation complete!${NC}"
+echo -e "${YELLOW}Core: ${CORE_REPO}${NC}"
+echo -e "${YELLOW}WebApp: ${WEBAPP_REPO}${NC}"
+echo -e "${YELLOW}Preferred installer: https://github.com/rezahajrahimi/powerps-core-scripts${NC}"
