@@ -13,8 +13,15 @@ class Kernel extends ConsoleKernel
     protected function schedule(Schedule $schedule): void
     {
         // $schedule->command('inspire')->hourly();
-        $schedule->command('queue:work --stop-when-empty')
-            ->everyMinute();
+        // Prefer a dedicated queue worker in production/Docker.
+        // This is a fallback for single-process installs.
+        $schedule->command('queue:work --stop-when-empty --max-time=50')
+            ->everyMinute()
+            ->withoutOverlapping();
+
+        $schedule->call('App\Http\Controllers\CronJobController@execute_send_abandoned_cart_reminders')
+            ->name('cron.abandoned-cart-reminders')
+            ->hourly();
 
         $schedule->call('App\Http\Controllers\CronJobController@execute_send_lass_there_than_3_days')
             ->name('cron.send-less-than-3-days')

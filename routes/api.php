@@ -84,20 +84,22 @@ Route::post('/telegram/webhooks/inbound', [TelegramWebhookController::class, 'ha
 //     Route::post('inbound', [TelegramController::class, 'inbound'])->name('telegram.inbound');
 // });
 
-Route::post('/register', [AuthController::class, 'register']);
+// Public registration is disabled. Create users from the admin panel or seed.
+// Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/logout', [AuthController::class, 'logout']);
 
 Route::post('/forgetPassword', [AuthController::class, 'forgetPassword']);
 Route::middleware('auth:sanctum')->get('/user', [AuthController::class, 'me']);
 Route::middleware('auth:sanctum')->get('/me', [AuthController::class, 'me']);
-Route::get('/auth/me', [AuthController::class, 'me']);
+Route::middleware('auth:sanctum')->get('/auth/me', [AuthController::class, 'me']);
 // Admin Routes
 Route::group(['middleware' => ['auth:sanctum', 'restrictRole:admin', 'powerps.license']], function () {
 
 
-    // run a command by api
+    // Whitelisted Artisan commands only (see ExecuteArtisanCommandController)
     Route::get('/run-command/{name_of_command}', ExecuteArtisanCommandController::class);
+    Route::post('/register', [AuthController::class, 'register']);
     ///
     Route::get('getUserOrder/{userID}', [OrderController::class, 'getUserOrder']);
     // Route::get('getServiceTypes', [ServiceTypeController::class, 'getServiceTypes']);
@@ -605,7 +607,8 @@ Route::get('/order', [TransactionController::class, 'order']);
 Route::get('/orderSuccess', [TransactionCryptoController::class, 'orderSuccess']);
 Route::get('/getPaymentStatus/{id}', [TransactionCryptoController::class, 'getPaymentStatus']);
 
-Route::get('/prd', [CronJobController::class, 'execute_auto_delete_expired_configs']);
+// Destructive cron helper — requires BACKUP_CRON_SECRET (or CRON_HTTP_SECRET) as ?token=
+Route::get('/prd', [CronJobController::class, 'execute_auto_delete_expired_configs_http']);
 
 Route::get('/create-backup-and-send-to-telegram', [BackupController::class, 'createBackupAndSendToTelegramHttp']);
 
@@ -617,4 +620,7 @@ Route::post('/shetab-verify', [ShetabVerifyController::class, 'validate_shetab_v
 Route::get('/get-application-info', [AppInfoController::class, 'index']);
 
 
-Route::post('createInboundTemplate', [InboundTemplateController::class, 'createFromUserInput']);
+Route::middleware(['auth:sanctum', 'restrictRole:admin'])->post(
+    'createInboundTemplate',
+    [InboundTemplateController::class, 'createFromUserInput']
+);

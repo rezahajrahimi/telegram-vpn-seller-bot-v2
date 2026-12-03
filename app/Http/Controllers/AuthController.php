@@ -52,11 +52,12 @@ class AuthController extends Controller
             if ($admin == null) {
                 // get admin id from .env
                 $adminId = env('TELEGRAM_ADMIN_ID');
+                $bootstrapPassword = env('ADMIN_BOOTSTRAP_PASSWORD', 'admin123456');
                 $admin = User::create([
                     'name' => 'admin',
                     'account_id' => $adminId,
                     'role' => 'admin',
-                    'password' => Hash::make('admin123456'),
+                    'password' => Hash::make($bootstrapPassword),
                 ]);
                 $this->generalCntrl->boot_seeding_data();
             }
@@ -68,17 +69,23 @@ class AuthController extends Controller
     }
     public function register(Request $request)
     {
+        // Only authenticated admins may create users (route is behind admin middleware).
         $request->validate([
             'name' => 'required|string|max:255|unique:users',
             'account_id' => 'required|max:8|unique:users',
             'password' => 'required|string|min:8',
-            'role' => 'required|string',
+            'role' => 'nullable|string|in:admin,agent,user',
         ]);
+
+        $role = $request->input('role', 'user');
+        if (! in_array($role, ['admin', 'agent', 'user'], true)) {
+            $role = 'user';
+        }
 
         $user = User::create([
             'name' => $request->name,
             'account_id' => $request->account_id,
-            'role' => $request->role,
+            'role' => $role,
             'password' => Hash::make($request->password),
         ]);
 

@@ -72,14 +72,35 @@
 برای Ubuntu 24.04 می‌توانید از اسکریپت نصب خودکار استفاده کنید:
 
 ```sh
-sudo bash -c "$(curl -sL https://raw.githubusercontent.com/rezahajrahimi/powerps-core-scripts/refs/heads/main/install.sh)" @ install
+sudo bash -c "$(curl -sL https://raw.githubusercontent.com/rezahajrahimi/powerps-core-scripts/refs/heads/main/install.sh)"
 ```
 
-این اسکریپت هسته (Laravel) و وب‌اپ (Flutter) را روی زیردامنه‌های جداگانه نصب می‌کند. پس از نصب، تنظیمات را در مسیر زیر ویرایش کنید:
+این اسکریپت هسته (Laravel) و وب‌اپ را روی زیردامنه‌های جداگانه نصب می‌کند. پس از نصب، تنظیمات را در مسیر زیر ویرایش کنید:
 
 ```sh
 /var/www/html/laravel-app/.env
 ```
+
+---
+
+## Docker (توسعه / استیج)
+
+از ریشهٔ همین مخزن (کنار `power_ps_front_3`):
+
+```sh
+cp .env.example .env
+# TELEGRAM_* و FRONT_URL را تنظیم کنید
+docker compose up -d --build
+```
+
+| سرویس | آدرس |
+|--------|------|
+| Core API (nginx) | http://localhost:8088 |
+| WebApp | http://localhost:8089 |
+| MySQL | localhost:3307 |
+| Redis | localhost:6379 |
+
+سرویس‌ها: `app` (php-fpm)، `nginx`، `mysql`، `redis`، `queue`، `scheduler`، `webapp`.
 
 ---
 
@@ -218,7 +239,7 @@ flutter run -d chrome
 | فیلد | مقدار |
 |------|--------|
 | نام کاربری | مقدار `TELEGRAM_ADMIN_ID` |
-| رمز عبور | `admin123456` |
+| رمز عبور | `ADMIN_BOOTSTRAP_PASSWORD` (پیش‌فرض `admin123456`) |
 
 > پس از اولین ورود، رمز عبور را حتماً تغییر دهید.
 

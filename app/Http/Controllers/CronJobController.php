@@ -295,6 +295,28 @@ class CronJobController extends Controller
     }
 
     /**
+     * HTTP entry for auto-delete. Requires ?token= matching CRON_HTTP_SECRET or BACKUP_CRON_SECRET.
+     */
+    public function execute_auto_delete_expired_configs_http(Request $request)
+    {
+        $expected = (string) (env('CRON_HTTP_SECRET') ?: env('BACKUP_CRON_SECRET', ''));
+        $token = (string) $request->query('token', '');
+
+        if ($expected === '' || $token === '' || ! hash_equals($expected, $token)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unauthorized',
+            ], 403);
+        }
+
+        $result = $this->execute_auto_delete_expired_configs();
+
+        return response()->json([
+            'status' => $result ? 'success' : 'error',
+        ], $result ? 200 : 500);
+    }
+
+    /**
      * Preview expired configs eligible for deletion (manual admin action).
      * Silver/Gold only. Optional query: panel_id to scan a single panel.
      */

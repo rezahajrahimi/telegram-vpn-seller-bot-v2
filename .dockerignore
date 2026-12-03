@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+vendor
+encrypted
+dist
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+.phpunit.result.cache
+*.md
+Dockerfile
+docker-compose.yml
