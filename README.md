@@ -34,7 +34,18 @@
 `TRHjr9TrMWtdQxrH72bCg5LJ2XQU9PkQEL`
 
 ### 💠 Litecoin (LTC)
-`ltc1qdapm3c45s6dngspmvh9wen52ymf7mt5hcyxkfm`
+`ltc1qdapm3c45s6dngspmvhwen52ymf7mt5hcyxkfm`
+
+> در پنل مدیریت، هر چند روز یک‌بار یک یادآوری دونیت نمایش داده می‌شود. همچنین از منوی کناری می‌توانید «حمایت از پروژه» را باز کنید.
+
+---
+
+## وضعیت فعلی (Open Source)
+
+- سورس کامل Laravel **۱۲** و بدون رمزگذاری phpBolt
+- همه قابلیت‌های لایسنس طلایی در بیلد آزاد فعال هستند
+- نصب با اسکریپت سرور یا **Docker Compose**
+- CI با تست PHPUnit و audit وابستگی‌ها
 
 ---
 
